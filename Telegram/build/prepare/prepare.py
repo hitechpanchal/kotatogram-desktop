@@ -1861,6 +1861,7 @@ win:
     mkdir Debug
     cd Debug
     cmake ^
+        -DGPERF_EXECUTABLE="%THIRDPARTY_DIR%\\msys64\\usr\\bin\\gperf.exe" ^
         -DOPENSSL_FOUND=1 ^
         -DOPENSSL_INCLUDE_DIR=%OPENSSL_DIR%\\include ^
         -DOPENSSL_CRYPTO_LIBRARY="%OPENSSL_LIBS_DIR%.dbg\\libcrypto.lib" ^
@@ -1883,6 +1884,7 @@ release:
     mkdir Release
     cd Release
     cmake ^
+        -DGPERF_EXECUTABLE="%THIRDPARTY_DIR%\\msys64\\usr\\bin\\gperf.exe" ^
         -DOPENSSL_FOUND=1 ^
         -DOPENSSL_INCLUDE_DIR=%OPENSSL_DIR%\\include ^
         -DOPENSSL_CRYPTO_LIBRARY="%OPENSSL_LIBS_DIR%\\libcrypto.lib" ^
