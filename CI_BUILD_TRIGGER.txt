@@ -1,0 +1,1 @@
+Build trigger for Kotatogram Desktop 7.2.9 (test-mode CI build, x64 Windows + Linux).
