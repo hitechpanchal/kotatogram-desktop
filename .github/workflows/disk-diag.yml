@@ -1,0 +1,113 @@
+name: Disk diag
+on:
+  push:
+    branches: [ ci-build ]
+    paths:
+      - '.github/workflows/disk-diag.yml'
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - name: Measure and clean
+        shell: pwsh
+        run: |
+          function Report([string]$tag) {
+            Get-CimInstance Win32_LogicalDisk |
+              Where-Object { $_.DeviceID -in @('C:', 'D:') } |
+              ForEach-Object {
+                '{0} {1} total={2:N1}GB free={3:N1}GB' -f $tag, $_.DeviceID, ($_.Size / 1GB), ($_.FreeSpace / 1GB)
+              }
+          }
+
+          Report 'BEFORE'
+          Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String
+
+          $paths = @(
+            'C:\Android',
+            'C:\Program Files\Android',
+            'C:\ghcup',
+            'C:\cabal',
+            'C:\ProgramData\Package Cache',
+            'C:\Program Files\dotnet',
+            'C:\Program Files\Java',
+            'C:\Program Files\MySQL',
+            'C:\Program Files\MongoDB',
+            'C:\Program Files\PostgreSQL',
+            'C:\Program Files\R',
+            'C:\Program Files\Microsoft SQL Server',
+            'C:\SeleniumWebDrivers',
+            'C:\selenium',
+            'C:\tools\php',
+            'C:\tools\nginx-1.31.10',
+            'C:\tools\Apache24',
+            'C:\tools\kotlinc',
+            'C:\Miniconda',
+            'C:\vcpkg',
+            'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk',
+            'C:\hostedtoolcache\windows\Ruby',
+            'C:\hostedtoolcache\windows\Go',
+            'C:\hostedtoolcache\windows\node',
+            'C:\ProgramData\chocolatey\lib',
+            'C:\Program Files\Google',
+            'C:\Program Files\Mozilla Firefox',
+            'C:\Users\runneradmin\.nuget'
+          )
+
+          foreach ($p in $paths) {
+            if (Test-Path -LiteralPath $p) {
+              $bytes = (Get-ChildItem -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue |
+                Measure-Object -Property Length -Sum).Sum
+              if (-not $bytes) { $bytes = 0 }
+              '{0,9:N2} GB  {1}' -f ($bytes / 1GB), $p
+            }
+          }
+
+          Report 'AFTER-MEASURE'
+
+          $del = @(
+            'C:\Android',
+            'C:\Program Files\Android',
+            'C:\ghcup',
+            'C:\cabal',
+            'C:\ProgramData\Package Cache',
+            'C:\Program Files\dotnet',
+            'C:\Program Files\Java',
+            'C:\Program Files\MySQL',
+            'C:\Program Files\MongoDB',
+            'C:\Program Files\PostgreSQL',
+            'C:\Program Files\R',
+            'C:\Program Files\Microsoft SQL Server',
+            'C:\SeleniumWebDrivers',
+            'C:\selenium',
+            'C:\tools\php',
+            'C:\tools\nginx-1.31.10',
+            'C:\tools\Apache24',
+            'C:\tools\kotlinc',
+            'C:\Miniconda',
+            'C:\vcpkg',
+            'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk',
+            'C:\hostedtoolcache\windows\Ruby',
+            'C:\hostedtoolcache\windows\Go',
+            'C:\hostedtoolcache\windows\node',
+            'C:\ProgramData\chocolatey\lib',
+            'C:\Program Files\Google',
+            'C:\Program Files\Mozilla Firefox'
+          )
+
+          foreach ($p in $del) {
+            if (Test-Path -LiteralPath $p) {
+              Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+          Report 'AFTER-CLEAN'
+
+          'leftover sizes:'
+          foreach ($p in @('C:\hostedtoolcache', 'C:\msys64', 'C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC', 'C:\Windows\System32')) {
+            if (Test-Path -LiteralPath $p) {
+              $bytes = (Get-ChildItem -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue |
+                Measure-Object -Property Length -Sum).Sum
+              if (-not $bytes) { $bytes = 0 }
+              '{0,9:N2} GB  {1}' -f ($bytes / 1GB), $p
+            }
+          }
