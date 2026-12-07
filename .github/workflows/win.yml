@@ -75,10 +75,10 @@ jobs:
     steps:
       - name: Prepare directories.
         run: |
-          mkdir %userprofile%\TBuild\Libraries
-          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+          mkdir %GITHUB_WORKSPACE%\TBuild\Libraries
           echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
           echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries${{ matrix.arch == 'x64' && '\win64' || '' }}>>%GITHUB_ENV%
+          for %%D in ("%GITHUB_WORKSPACE%") do fsutil fsinfo volumeinfo %%~dD
 
       - name: Get repository name.
         shell: bash
@@ -216,11 +216,65 @@ jobs:
         shell: bash
         run: find $LibrariesPath '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' ')' -type f ')' -o -empty ')' -delete
 
+      # The app build is large enough to fill the ~30 GB that the image leaves
+      # free on C:, which shows up as "error C1085: Cannot write compiler
+      # generated file ... No space left on device" and as "error C1060:
+      # compiler is out of heap space" (the pagefile cannot grow on a full
+      # disk). The build tree now lives on D: (150 GB, ~147 GB free), and the
+      # toolchains below are removed only to keep C: free for the pagefile and
+      # the cache temp files.
+      - name: Free up unused toolchains.
+        shell: pwsh
+        run: |
+          function Report([string]$tag) {
+            Get-CimInstance Win32_LogicalDisk |
+              Where-Object { $_.DeviceID -eq 'C:' } |
+              ForEach-Object { '{0}: free {1:N1} GB / {2:N1} GB' -f $tag, ($_.FreeSpace / 1GB), ($_.Size / 1GB) }
+          }
+          Report 'C: before cleanup'
+
+          $del = @(
+            'C:\Android',
+            'C:\Program Files\Android',
+            'C:\ghcup',
+            'C:\cabal',
+            'C:\ProgramData\Package Cache',
+            'C:\Program Files\dotnet',
+            'C:\Program Files\Java',
+            'C:\Program Files\MySQL',
+            'C:\Program Files\MongoDB',
+            'C:\Program Files\PostgreSQL',
+            'C:\Program Files\R',
+            'C:\Program Files\Microsoft SQL Server',
+            'C:\SeleniumWebDrivers',
+            'C:\selenium',
+            'C:\tools\php',
+            'C:\tools\nginx-1.31.10',
+            'C:\tools\Apache24',
+            'C:\tools\kotlinc',
+            'C:\Miniconda',
+            'C:\vcpkg',
+            'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk',
+            'C:\hostedtoolcache\windows\Ruby',
+            'C:\hostedtoolcache\windows\Go',
+            'C:\hostedtoolcache\windows\node',
+            'C:\ProgramData\chocolatey\lib',
+            'C:\Program Files\Google',
+            'C:\Program Files\Mozilla Firefox'
+          )
+
+          foreach ($p in $del) {
+            if (Test-Path -LiteralPath $p) {
+              Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+          Report 'C: after cleanup'
+
       - name: Kotatogram Desktop build.
         if: env.ONLY_CACHE == 'false'
         run: |
-          C:
-          cd %userprofile%\TBuild\%REPO_NAME%\Telegram
+          cd /d %TBUILD%\%REPO_NAME%\Telegram
 
           call configure.bat ^
           %TDESKTOP_BUILD_GENERATOR% ^
@@ -250,3 +304,37 @@ jobs:
           name: ${{ env.ARTIFACT_NAME }}
           path: artifact\
           retention-days: 1
+
+      # actions/cache only saves on success, so a failed app build throws away
+      # ~1.5 h of library/Qt work. Save the prepared trees explicitly when the
+      # job fails so a retry starts warm instead of cold.
+      - name: Save ThirdParty cache on failure.
+        if: failure() && steps.cache-third-party.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-${{ runner.arch }}-third-party-${{ env.CACHE_KEY }}
+
+      - name: Save Libraries cache on failure.
+        if: failure() && steps.cache-libs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ env.LibrariesPath }}\*
+            !${{ env.LibrariesPath }}\cache_keys
+            !${{ env.LibrariesPath }}\[qQ]t[_-]*
+            ${{ env.LibrariesPath }}\cache_keys\*
+            !${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
+          key: ${{ runner.OS }}-${{ matrix.arch }}-libs-v2-${{ env.CACHE_KEY }}
+
+      - name: Save Qt cache on failure.
+        if: failure() && steps.cache-qt.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ env.LibrariesPath }}\[qQ]t[_-]*
+            ${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
+          key: ${{ runner.OS }}-${{ matrix.arch }}-${{ matrix.qt || 'qt' }}-${{ env.CACHE_KEY }}
